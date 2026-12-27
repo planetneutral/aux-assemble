@@ -1,0 +1,25 @@
+{
+  "name": "aux-crew",
+  "version": "0.1.0",
+  "description": "",
+  "main": "src/app.js",
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "build": "node build.mjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "nostr-tools": "^2.27.0"
+  },
+  "devDependencies": {
+    "@fontsource-variable/onest": "^6.0.1",
+    "@fontsource-variable/unbounded": "^6.0.1",
+    "esbuild": "^0.28.2",
+    "playwright-core": "^1.66.1",
+    "ws": "^8.23.4"
+  },
+  "type": "module",
+  "private": true
+}
