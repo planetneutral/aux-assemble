@@ -88,3 +88,6 @@ dialog[open]{animation:up .22s ease-out}@keyframes up{from{transform:translateY(
 :root[data-theme=dark]{--bg:#15183c;--panel:#23285a;--ink:#eef3ff;--soft:#b3bbe6;--line:#3e4583;--main:#eef3ff;--on-main:#15183c;--metal:#aeb9cc;--metal-2:#78839b;--danger:#ff8fab;
 --c0:#ff8a42;--c1:#5b9dff;--c2:#ff6389;--c3:#a67fff;--c4:#7fca3f;--c5:#2fc1bd;--c6:#f27ad3;--c7:#f0b62e;--cx:#8f98b8;color-scheme:dark}
 :root[data-theme=dark] :is(.dot,.art,.color span){color:#15183c}:root[data-theme=light] :is(.dot,.art,.color span){color:#fff}
+.news ul{border-top:2px solid var(--line)}.news li{border-bottom:2px solid var(--line)}.news li>button{width:100%;min-height:3.5rem;padding:.75rem 0;border:0;background:none;text-align:left;font-weight:600;cursor:pointer}
+.undo,.outs li{display:flex;align-items:center;gap:1rem;padding:.75rem 0;font-weight:600}.undo>span,.outs li>span{flex:1;overflow-wrap:anywhere}.outs .btn{width:auto}
+.fresh{color:var(--on-main);background:var(--main);border-radius:.375rem;padding:.125rem .5rem}

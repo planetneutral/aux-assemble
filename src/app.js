@@ -3,7 +3,12 @@ import { Store, DemoStore } from './store.js';
 import { searchSongs, lookupLink } from './search.js';
 import { seedDemo, demoSearch } from './demo.js';
 
-const VERSION = '0.1.0';
+const VERSION = '0.2.0';
+const installed = () => navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+const iphone = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const phone = iphone || /Android/.test(navigator.userAgent);
+let installAsk = null;
+window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installAsk = e; });
 const RELAYS = window.AUX_RELAYS || ['wss://relay.primal.net', 'wss://relay.ditto.pub', 'wss://relay.coinos.io'];
 const DEMO = !!window.AUX_DEMO || new URLSearchParams(location.search).has('demo');
 const COLORS = ['Tangerine', 'Blueberry', 'Strawberry', 'Grape', 'Lime', 'Teal', 'Bubblegum', 'Lemon'];
@@ -108,11 +113,20 @@ audio.addEventListener('ended', stopPreview);
 // ---------- where am I
 let place = { at: 'home' };
 let queue = null; // the catch-up run
-function go(next) { place = next; history.pushState(next, ''); draw(); window.scrollTo(0, 0); $app.focus({ preventScroll: true }); }
-window.addEventListener('popstate', (e) => { closeSheet(); place = e.state || { at: 'home' }; draw(); });
+const leave = () => { if (place.since && store.s.rooms[place.id]) store.look(place.id, place.at === 'mix' ? place.mix : ''); };
+function go(next) { leave(); place = arrive(next); history.pushState(next, ''); draw(); window.scrollTo(0, 0); $app.focus({ preventScroll: true }); }
+window.addEventListener('popstate', (e) => { closeSheet(); leave(); place = e.state || { at: 'home' }; draw(); });
+
+/** Remembers what was new on arrival, then marks the place as looked at. */
+function arrive(next) {
+  if (!store.s.rooms[next.id] || next.since) return next;
+  if (next.at === 'crew') { const p = { ...next, since: store.since(next.id) }; store.look(next.id); return p; }
+  if (next.at === 'mix') { const p = { ...next, since: store.since(next.id, next.mix) }; store.look(next.id, next.mix); return p; }
+  return next;
+}
 
 function draw() {
-  const screen = !store.s.profile ? hello : { home, crew, mix, catchup, me: meScreen }[place.at] || home;
+  const screen = !store.s.profile ? hello : { home, crew, mix, catchup, first, keep: keepScreen, me: meScreen }[place.at] || home;
   const kids = screen();
   if (!kids) { place = { at: 'home' }; return draw(); }
   $app.replaceChildren(...[browserWarning(), ...[kids].flat(Infinity)].filter(Boolean));
@@ -142,6 +156,8 @@ const syncLine = () => {
 
 // ---------- joining
 let pendingJoin = null;
+/** For news: says where to look, but can't let anyone in. */
+const seeUrl = (room, mix) => `${base()}#see=${room}.${mix}`;
 const joinUrl = (key, name) => `${base()}#join=${b64(key)}.${encodeURIComponent(name)}`;
 function readHash() {
   const m = location.hash;
@@ -154,15 +170,25 @@ function readHash() {
       if (!/^[0-9a-f]{64}$/.test(key)) throw 0;
       pendingJoin = { key, name: decodeURIComponent(n).slice(0, 40) || 'Crew' };
       if (store.s.profile) offerJoin();
+    } else if (m.startsWith('#see=')) {
+      const [id, mix] = m.slice(5).split('.');
+      if (store.s.profile && store.s.rooms[id] && !store.s.rooms[id].left) place = arrive({ at: 'mix', id, mix });
+      else outsider();
     } else if (m.startsWith('#me=')) offerRestore(m.slice(4));
   } catch { toast('That link is incomplete. Ask for it again.'); }
 }
+function outsider() {
+  openSheet('You\'re not in this crew here', () => [
+    h('p', {}, 'If you use Aux Crew from your home screen, open it there. That\'s where your crews are.'),
+    h('p', {}, 'New to this? Ask the friend who sent it for the crew link. This link only points to a mix. It can\'t let anyone in.')]);
+}
 function offerJoin() {
   const j = pendingJoin;
-  ask(`Join ${j.name}?`, 'Everyone in the crew will see your first name and your music app.', 'Join', () => { pendingJoin = null; go({ at: 'crew', id: store.joinCrew(j.key, j.name) }); });
+  ask(`Join ${j.name}?`, 'Everyone in the crew will see your first name and your music app.', 'Join', () => { pendingJoin = null; go({ at: 'crew', id: store.joinCrew(j.key, j.name), fresh: true }); });
 }
 function offerRestore(code) {
   let sk = ''; try { sk = unb64(code.trim().replace(/^.*#me=/, '')); } catch { /* checked below */ }
+  if (store.s.profile && store.s.sk === sk) return toast('You\'re already set up here.');
   if (!/^[0-9a-f]{64}$/.test(sk)) return toast('That link is incomplete. Copy it again on your other phone.');
   const run = () => {
     store.restore(sk); restoring = true;
@@ -189,17 +215,68 @@ function profileForm(save, label) {
 }
 
 function hello() {
+  const back = installed() && !pendingJoin;
   return [
     h('section', { class: 'hello' }, bigCable(),
       h('h1', {}, pendingJoin ? `Join ${pendingJoin.name}` : 'One playlist. Every music app.'),
       h('p', { class: 'lead' }, pendingJoin ? 'Your friends share a playlist here. You play it in whatever app you already use.' : 'Make mixes with friends, even when you all use different music apps. No sign-up.')),
+    back ? h('section', { class: 'catch' }, h('h2', {}, 'Already have crews?'), h('p', {}, 'Paste the move link you copied, and they\'ll appear here.'), btn('Paste my move link', pasteRestore, 'main')) : null,
     profileForm((p) => {
       store.signUp(p);
-      if (pendingJoin) { const j = pendingJoin; pendingJoin = null; go({ at: 'crew', id: store.joinCrew(j.key, j.name) }); } else go({ at: 'home' });
+      if (pendingJoin) { const j = pendingJoin; pendingJoin = null; go({ at: 'crew', id: store.joinCrew(j.key, j.name), fresh: true }); } else go({ at: 'first' });
     }, pendingJoin ? 'Join the crew' : 'Get started'),
-    h('p', { class: 'center' }, btn('I already use this on another phone', pasteRestore, 'quiet')),
+    back ? null : h('p', { class: 'center' }, btn('I already use this on another phone', pasteRestore, 'quiet')),
   ];
 }
+/** First time in: one name, and there's a list ready to send to a friend. */
+function first() {
+  const name = h('input', { id: 'first', maxlength: 50, placeholder: 'Songs for the bus', autocomplete: 'off' });
+  return [h('h1', {}, 'Name your first playlist'), h('p', { class: 'lead' }, 'Next you\'ll send it to a friend.'),
+    h('form', { class: 'stack form', onsubmit: (e) => {
+      e.preventDefault();
+      if (!name.value.trim()) return name.focus();
+      const id = store.startCrew(`${store.s.profile.name}'s crew`);
+      go({ at: 'mix', id, mix: store.startMix(id, name.value.trim(), false) });
+    } }, h('label', { for: 'first' }, 'Playlist name'), name, h('button', { class: 'btn main', type: 'submit' }, 'Make it')),
+    h('p', { class: 'center' }, btn('I\'m waiting for a friend\'s link', () => go({ at: 'home' }), 'quiet'))];
+}
+
+// ---------- not losing your crews
+const copyMove = async () => {
+  if (DEMO) return toast('In the real app this copies your private link.');
+  await copy(`${base()}#me=${b64(store.s.sk)}`, 'Copied. Paste it in your notes.'); store.markSaved();
+};
+function keepNudge() {
+  if (DEMO || !store.crewIds().length || (store.s.saved && (!phone || installed()))) return null;
+  return h('section', { class: 'catch' }, h('h2', {}, 'Don\'t lose your crews'),
+    h('p', {}, iphone ? 'Safari can wipe them if you don\'t open this for a week. Two quick steps stop that.' : 'They live in this browser only. Keep a way back in.'),
+    btn('Keep them safe', () => go({ at: 'keep' }), 'main'));
+}
+function keepScreen() {
+  const add = iphone
+    ? [h('p', {}, 'In Safari, press the share button, then Add to Home Screen.'), h('p', {}, 'Open Aux Crew from the new icon. It starts empty. Press Paste my move link, and your crews come back.')]
+    : [h('p', {}, 'Then it opens like any other app.'), installAsk ? btn('Add to home screen', async () => { installAsk.prompt(); await installAsk.userChoice; installAsk = null; draw(); }) : h('p', {}, 'In your browser\'s menu, press Add to Home screen or Install.')];
+  return [top('', { at: 'home' }), h('h1', {}, 'Keep your crews safe'),
+    h('section', {}, h('h2', {}, 'First, copy your move link'), h('p', {}, 'Paste it somewhere only you can see, like your notes. Anyone who has it can act as you.'), btn(store.s.saved ? 'Copy it again' : 'Copy my move link', copyMove, store.s.saved ? 'wide' : 'main wide')),
+    installed() ? h('section', {}, h('p', {}, 'You\'re already using it from your home screen.')) : h('section', {}, h('h2', {}, 'Then add it to your home screen'), add)];
+}
+
+const newsLine = (c, n) => {
+  const name = c.people[n.who]?.name || 'Someone';
+  if (n.kind === 'joined') return [`${new Intl.ListFormat('en').format(n.names)} joined`];
+  if (n.kind === 'back') return [`${name} is back on a new phone`];
+  if (n.kind === 'deleted') return [`${name} deleted ${n.mix.name}`];
+  const by = n.mix.guess ? [] : [...new Set(n.songs.map((s) => c.people[s.by]?.name || 'Someone'))];
+  return [`${by.length === 1 ? `${by[0]} added ` : ''}${plural(n.songs.length, by.length === 1 ? 'song' : 'new song')} ${by.length === 1 ? 'to' : 'in'} ${n.mix.name}`];
+};
+function newsBox(items) {
+  if (!items.length) return null;
+  return h('section', { class: 'news' }, h('h2', {}, 'New since you last looked'), h('ul', {}, items.slice(0, 8).map(([c, n, where]) => h('li', {},
+    n.kind === 'songs' ? h('button', { type: 'button', onclick: () => go({ at: 'mix', id: c.id, mix: n.mix.id }) }, newsLine(c, n), where ? h('small', {}, c.name) : null)
+      : n.kind === 'deleted' ? h('div', { class: 'undo' }, h('span', {}, newsLine(c, n), where ? h('small', {}, c.name) : null), btn('Bring it back', () => { store.editMix(c.id, n.mix.id, {}); toast(`${n.mix.name} is back.`); }))
+        : h('button', { type: 'button', onclick: () => go({ at: 'crew', id: c.id }) }, newsLine(c, n), where ? h('small', {}, c.name) : null)))));
+}
+
 function pasteRestore() {
   const i = h('input', { id: 'move', placeholder: 'Paste your move link', autocomplete: 'off' });
   openSheet('Move to this phone', () => [h('p', {}, 'On your other phone, open You, then copy your move link. Paste it here.'), h('div', { class: 'stack form' }, h('label', { for: 'move' }, 'Move link'), i, btn('Bring me back', () => offerRestore(i.value), 'main'))]);
@@ -222,6 +299,7 @@ function home() {
     top('', null, btn(['You ', dot(store.s.profile)], () => go({ at: 'me' }), 'quiet you')),
     h('h1', {}, 'Your crews'), syncLine(),
     DEMO ? h('p', { class: 'note' }, 'This is a try-out with pretend friends. Nothing you do here is saved or sent.') : null,
+    keepNudge(), newsBox(crews.flatMap((c) => store.news(c.id).map((n) => [c, n, true])).sort((a, b) => b[1].at - a[1].at)),
     invites.map((i) => h('section', { class: `invite c${i.from.color}` },
       h('p', {}, `${i.from.name} wants you in `, h('strong', {}, i.name), i.prev && store.s.rooms[i.prev] ? '. It replaces the crew you share now.' : ''),
       h('div', { class: 'row' }, btn('Join', () => go({ at: 'crew', id: store.accept(i) }), 'main'), btn('No thanks', () => store.decline(i.id))))),
@@ -257,10 +335,11 @@ function newCrew() {
 function crew() {
   if (!store.s.rooms[place.id] || store.s.rooms[place.id].left) return null;
   const c = store.crew(place.id);
+  if (place.fresh && c.mixes.length === 1) { place = arrive({ at: 'mix', id: c.id, mix: c.mixes[0].id }); history.replaceState(place, ''); return mix(); }
   const people = Object.values(c.people);
   return [
     top('', { at: 'home' }, btn('Crew settings', () => crewSettings(c.id), 'quiet')),
-    h('h1', {}, c.name), syncLine(),
+    h('h1', {}, c.name), syncLine(), twinBox(c), newsBox(store.news(c.id, place.since).filter((n) => n.kind !== 'songs').map((n) => [c, n, false])),
     h('ul', { class: 'people' }, people.map((p) => h('li', {}, dot(p, true), h('span', {}, p.pk === store.me ? 'You' : p.name, h('small', {}, svcName(p.svc)))))),
     btn('Send the crew link', () => shareCrew(c), 'wide'),
     h('h2', {}, 'Mixes'),
@@ -275,6 +354,13 @@ function crew() {
 const stripes = (songs, guess, c) => h('span', { class: 'stripes', 'aria-hidden': 'true' }, songs.length ? songs.slice(0, 8).map((s) => h('i', { class: hidden(s, guess) ? 'cx' : `c${c.people[s.by]?.color ?? 0}` })) : h('i', { class: 'cx' }));
 const shareCrew = (c) => (DEMO ? toast('In the real app this shares a link to your group chat.') : share(`Join ${c.name} and add songs from any music app:`, joinUrl(store.s.rooms[c.id].key, c.name)));
 
+function twinBox(c) {
+  const t = store.twin(c.id);
+  if (!t) return null;
+  return h('section', { class: 'catch' }, h('h2', {}, `There's already a ${t.name} here`), h('p', {}, 'If that\'s you from another phone, you can pick up where you left off. The crew will see that you\'re back.'),
+    h('div', { class: 'stack' }, btn('That\'s me', () => { store.claim(c.id, t.pk); toast('Welcome back.'); }, 'main'), btn('Different person', () => store.decline(`twin ${c.id}`))));
+}
+
 function newMix(room) {
   const name = h('input', { id: 'mix', maxlength: 50, placeholder: '7am survival', autocomplete: 'off' });
   const guess = h('input', { type: 'checkbox' });
@@ -284,7 +370,7 @@ function newMix(room) {
     const id = store.startMix(room, name.value.trim(), guess.checked);
     closeSheet(); go({ at: 'mix', id: room, mix: id });
   } }, h('label', { for: 'mix' }, 'Mix name'), name,
-  h('label', { class: 'pick tall' }, guess, h('span', {}, 'Guess who', h('small', {}, 'Hides who added each song until you guess.'))),
+  Object.keys(store.crew(room).people).length > 2 ? h('label', { class: 'pick tall' }, guess, h('span', {}, 'Guess who', h('small', {}, 'Hides who added each song until you guess.'))) : null,
   h('button', { class: 'btn main', type: 'submit' }, 'Make mix'))]);
 }
 
@@ -297,6 +383,7 @@ function crewSettings(room) {
       h('label', { for: 'rename' }, 'Crew name'), name, h('button', { class: 'btn', type: 'submit' }, 'Save name')),
     others.length ? h('section', {}, h('h3', {}, 'Remove someone'), h('p', {}, 'This moves everyone else to a new, locked crew with the same mixes. The person keeps what they can see now, and nothing new.'),
       h('div', { class: 'stack' }, others.map((p) => btn(`Remove ${p.name}`, () => ask(`Remove ${p.name}?`, `Everyone else gets an invite to the new crew. ${p.name} doesn't.`, `Remove ${p.name}`, () => attempt(() => { const id = store.restartWithout(room, [p.pk]); go({ at: 'crew', id }); toast('New crew made. Everyone else is invited.'); }), true))))) : null,
+    c.deleted.length ? h('section', {}, h('h3', {}, 'Deleted mixes'), h('div', { class: 'stack' }, c.deleted.map((m) => btn(`Bring back ${m.name}`, () => { store.editMix(room, m.id, {}); closeSheet(); toast(`${m.name} is back.`); })))) : null,
     h('section', {}, h('h3', {}, 'Leave'), btn('Leave this crew', () => ask(`Leave ${c.name}?`, 'Songs you added stay. You\'d need the link to come back.', 'Leave crew', () => { store.leaveCrew(room); go({ at: 'home' }); }, true), 'danger')),
   ]);
 }
@@ -312,7 +399,8 @@ function mix() {
   const who = (pk) => c.people[pk];
   return [
     top('', { at: 'crew', id: c.id }, btn('Mix settings', () => mixSettings(c.id, m.id), 'quiet')),
-    h('h1', {}, m.name), h('p', { class: 'under' }, c.name, ' ', dots(Object.values(c.people))), syncLine(),
+    h('h1', {}, m.name), h('p', { class: 'under' }, c.name, ' ', dots(Object.values(c.people))), syncLine(), twinBox(c),
+    takeOutBox(c, m),
     catchupBox(c, m, v),
     m.guess ? scoreLine(c, v.songs) : null,
     h('div', { class: 'cable' },
@@ -320,8 +408,15 @@ function mix() {
         svg('jack-art', '0 0 64 72', [['M32 0 v26', 'plug-tip'], ['M24 9 h16 M24 17 h16', 'plug-ring'], ['M32 26 v24', 'plug-body'], ['M32 48 v24', `wire ${v.songs.length ? wireOf(v.songs[0], m, c) : `c${store.s.profile.color}`}`]]),
         h('span', {}, 'Add a song')),
       v.songs.length ? h('ol', {}, v.songs.map((s, i) => songRow(c, m, s, i, who, i === v.songs.length - 1))) : h('p', { class: 'empty' }, 'Nothing plugged in yet. Add the first song and send the mix to your crew.')),
-    v.songs.length ? btn('Tell the group chat', () => (DEMO ? toast('In the real app this shares to your group chat.') : share(`New songs in ${m.name}. Come grab them:`, joinUrl(store.s.rooms[c.id].key, c.name))), 'wide') : null,
+    Object.keys(c.people).length < 2 ? btn('Send a friend the link', () => shareCrew(c), 'wide')
+      : v.songs.length ? btn('Tell the group chat', () => (DEMO ? toast('In the real app this shares to your group chat.') : share(`New songs in ${m.name} on Aux Crew:`, seeUrl(c.id, m.id))), 'wide') : null,
   ];
+}
+function takeOutBox(c, m) {
+  const list = store.takeOut(c.id, m.id);
+  if (!list.length) return null;
+  return h('section', { class: 'catch' }, h('h2', {}, `${plural(list.length, 'song')} to take out`), h('p', {}, `The crew removed ${list.length === 1 ? 'this' : 'these'}. Delete ${list.length === 1 ? 'it' : 'them'} from your ${svcName(mySvc())} playlist too.`),
+    h('ul', { class: 'outs' }, list.map((s) => h('li', {}, h('span', {}, s.title, h('small', {}, s.artist)), btn('Done', () => attempt(() => store.put(c.id, m.id, 'got', s.id, { v: 0 })), '', { 'aria-label': `Done with ${s.title}` })))));
 }
 const wireOf = (s, m, c) => (hidden(s, m.guess) ? 'cx' : `c${c.people[s.by]?.color ?? 0}`);
 
@@ -334,7 +429,7 @@ function songRow(c, m, s, i, who, last) {
     art(s), h('span', { class: 'words' }, h('span', { class: 'title' }, s.title), h('span', { class: 'artist' }, s.artist),
       h('span', { class: 'by' }, by, s.note ? h('q', {}, s.note) : null),
       tally.length ? h('span', { class: 'tally' }, tally.join(' ')) : null),
-    s.got[store.me] ? h('span', { class: 'got' }, 'Got it') : null));
+    s.got[store.me] ? h('span', { class: 'got' }, 'Got it') : place.since && s.by !== store.me && s.at > place.since ? h('span', { class: 'got fresh' }, 'New') : null));
 }
 
 function scoreLine(c, songs) {
@@ -357,7 +452,7 @@ function catchupBox(c, m, v) {
       keep ? h('p', {}, `Friends on ${svcName(svc)} are following your playlist.`)
         : [h('p', {}, `Other friends on ${svcName(svc)}? Share your playlist so they don't have to add songs one at a time.`), btn('Share my playlist', () => keeperSheet(c.id, m.id))]);
   }
-  return h('section', { class: 'catch' }, h('h2', {}, `${plural(mineToDo, 'song')} to grab`), h('p', {}, `Add them to your own playlist in ${svcName(svc)}, one tap each.`), btn('Start grabbing', () => startCatchup(c, m), 'main'));
+  return h('section', { class: 'catch' }, h('h2', {}, `${plural(mineToDo, 'song')} to grab`), h('p', {}, `Add them to your own playlist in ${svcName(svc)}. It takes a few taps per song.`), btn('Start grabbing', () => startCatchup(c, m), 'main'));
 }
 
 const OPEN_HOW = {
@@ -458,7 +553,7 @@ function mixSettings(room, id) {
       h('label', { for: 'mname' }, 'Mix name'), name, h('label', { class: 'pick tall' }, guess, h('span', {}, 'Guess who', h('small', {}, 'Hides who added each song until you guess.'))), h('button', { class: 'btn main', type: 'submit' }, 'Save')),
     h('section', {}, h('h3', {}, `Your ${svcName(mySvc())} playlist`), h('div', { class: 'stack' }, btn('Share my playlist', () => keeperSheet(room, id)),
       btn('Copy the song list', () => copy(store.mix(room, id).songs.map((s) => `${s.title}, ${s.artist}`).join('\n'), 'Song list copied.')))),
-    h('section', {}, h('h3', {}, 'Delete'), btn('Delete this mix', () => ask(`Delete ${m.name}?`, 'It disappears for the whole crew.', 'Delete mix', () => { store.editMix(room, id, { gone: true }); go({ at: 'crew', id: room }); }, true), 'danger')),
+    h('section', {}, h('h3', {}, 'Delete'), btn('Delete this mix', () => ask(`Delete ${m.name}?`, 'It disappears for the whole crew. Anyone can bring it back from Crew settings.', 'Delete mix', () => { store.editMix(room, id, { gone: true }); go({ at: 'crew', id: room }); }, true), 'danger')),
   ]);
 }
 
@@ -506,14 +601,14 @@ function meScreen() {
     top('', { at: 'home' }), h('h1', {}, 'You'), syncLine(),
     profileForm((p) => { store.signUp(p); go({ at: 'home' }); toast('Saved.'); }, 'Save'),
     h('section', {}, h('h2', {}, 'Use another phone'), h('p', {}, 'Your crews live on this phone, with no password. Copy your move link and keep it somewhere safe, so a lost phone or a cleared browser doesn\'t lose them. Anyone who has this link can act as you, so don\'t post it.'),
-      btn('Copy my move link', () => (DEMO ? toast('In the real app this copies your private link.') : copy(`${base()}#me=${b64(store.s.sk)}`, 'Copied. Keep it private.')), 'wide')),
+      btn('Copy my move link', copyMove, 'wide'), btn('Add to your home screen', () => go({ at: 'keep' }), 'wide')),
     h('section', {}, h('h2', {}, 'Who can see what'), h('ul', { class: 'facts' },
-      h('li', {}, 'Only people with a crew\'s link can see that crew.'), h('li', {}, 'Strangers can\'t search for you or message you.'),
+      h('li', {}, 'Only people with a crew\'s link can see that crew. Anyone they pass it to can join, and the crew sees who joined.'), h('li', {}, 'Strangers can\'t search for you or message you.'),
       h('li', {}, 'Crews are scrambled before they leave your phone. The public servers that pass them along can\'t read them.'),
       h('li', {}, 'Those servers can see your internet address, like any website you visit.'),
       h('li', {}, 'Song search asks Apple\'s public song list. It gets the words you type, not your name.'),
       h('li', {}, 'No ads and no tracking.'))),
-    h('section', {}, h('h2', {}, `Version ${VERSION}`), h('ul', { class: 'facts' }, h('li', {}, 'New: crews, mixes, song search, grabbing songs one tap at a time, shared playlists, reactions, notes, Guess who, moving phones.'))),
+    h('section', {}, h('h2', {}, `Version ${VERSION}`), h('ul', { class: 'facts' }, h('li', {}, 'New: a reminder to keep your crews safe, home screen app, what\'s new since you last looked, songs to take out, bringing back a deleted mix, picking up where you left off after losing a phone.'), h('li', {}, 'Changed: you start with one playlist to send a friend. Group chat messages no longer let people in.'), h('li', {}, 'Fixed: grabbing songs said one tap. It takes a few.'))),
   ];
 }
 

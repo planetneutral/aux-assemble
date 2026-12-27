@@ -47,3 +47,17 @@ test('sealed notes open only with the key', () => {
 test('guess scores skip your own songs', () => {
   assert.deepEqual(c.guessScores([{ by: A, guess: { [A]: A, [B]: A } }, { by: A, guess: { [B]: B } }]), { [B]: { right: 1, total: 2 } });
 });
+
+test('claiming an old id folds it in, except on its own screen', () => {
+  const hubs = { [A]: { me: { profile: { name: 'Jay', at: 1 } } }, [B]: { me: { profile: { name: 'Jay', at: 2 }, was: { v: A, at: 2 } } } };
+  assert.deepEqual(Object.keys(c.viewCrew(hubs).people), [B]);
+  assert.equal(Object.keys(c.viewCrew(hubs, A).people).length, 2);
+  const docs = { [A]: { add: { s: song('T', 1) }, got: { s: { v: 1, at: 2 } } } };
+  const v = c.viewMix(docs, c.sameAs(hubs)); assert.ok(v.songs[0].got[B]); assert.equal(v.songs[0].by, B);
+  hubs[A].me.was = { v: B, at: 3 };
+  assert.equal(Object.keys(c.viewCrew(hubs).people).length, 2, 'two people claiming each other changes nothing');
+});
+test('removed songs are listed for people who have them', () => {
+  const v = c.viewMix({ [A]: { add: { s: song('T', 1) }, got: { s: { v: 1, at: 1 } } }, [B]: { rm: { s: { at: 2 } } } });
+  assert.equal(v.songs.length, 0); assert.deepEqual(v.removed[0].has, [A]);
+});

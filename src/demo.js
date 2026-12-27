@@ -58,5 +58,7 @@ export async function seedDemo(store, Store, memory) {
   remy.put(band, pep, 'keep', 'youtube', { url: 'https://music.youtube.com/playlist?list=demo' });
   mo.put(band, pep, 'keep', 'apple', { url: 'https://music.apple.com/us/playlist/demo/pl.u-demo' });
   mark(mo, band, pep, 'got', 21, 1); mark(mo, band, pep, 'got', 14, 1);
+  friends.forEach((f) => { for (const docs of Object.values(f.s.mine)) if (docs.hub) docs.hub.me.joined.at = t0; });
   friends.forEach(give);
+  for (const id of [bus, duo, band]) store.s.visited[id] = t0 + 4.5 * 60000;
 }

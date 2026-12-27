@@ -12,7 +12,7 @@ const relays = testRelay || 'wss://relay.primal.net wss://relay.ditto.pub wss://
 const page = (demo) => {
   const pre = demo ? 'window.AUX_DEMO=true;' : testRelay ? `window.AUX_RELAYS=["${testRelay}"];` : '';
   const sha = createHash('sha256').update(pre + js).digest('base64');
-  const csp = demo ? '' : `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-${sha}'; style-src 'unsafe-inline'; font-src data:; img-src data: https://*.mzstatic.com; media-src https://*.itunes.apple.com https://*.mzstatic.com; connect-src https://itunes.apple.com https://musicbrainz.org ${relays}; manifest-src 'self'; base-uri 'none'; form-action 'none'">`;
+  const csp = demo ? '' : `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-${sha}'; style-src 'unsafe-inline'; font-src data:; img-src 'self' data: https://*.mzstatic.com; media-src https://*.itunes.apple.com https://*.mzstatic.com; connect-src https://itunes.apple.com https://musicbrainz.org ${relays}; manifest-src 'self'; base-uri 'none'; form-action 'none'">`;
   return `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">${csp}
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
@@ -20,6 +20,7 @@ const page = (demo) => {
 <meta name="description" content="Make playlists with friends, whatever music app each of you uses.">
 <meta name="theme-color" content="#dce8f2" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#15183c" media="(prefers-color-scheme: dark)">
 <title>Aux Crew</title>${demo ? '<meta name="claude:search" content="A try-out of Aux Crew, a shared playlist app for friends who use different music apps. Pretend friends, crews and mixes to tap through, drawn as a colored audio cable linking songs. Also: collaborative playlist, cross-platform playlist.">' : ''}<link rel="icon" href="data:image/svg+xml,${encodeURIComponent(icon)}">
+${demo ? '' : '<link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-180.png"><meta name="apple-mobile-web-app-title" content="Aux Crew">'}
 <style>${css}</style></head>
 <body><main id="app" tabindex="-1"></main><dialog id="sheet" aria-labelledby="sheet-title"></dialog><div id="toast" role="status" hidden></div>
 <script>${pre}${js}</script></body></html>`;
@@ -27,5 +28,7 @@ const page = (demo) => {
 if (testRelay) { mkdirSync('dist/test', { recursive: true }); write('dist/test/index.html', page(false)); } else {
   write('dist/index.html', page(false));
   write('dist/preview/index.html', page(true));
+  write('dist/manifest.webmanifest', JSON.stringify({ name: 'Aux Crew', short_name: 'Aux Crew', description: 'Make playlists with friends, whatever music app each of you uses.', start_url: './', scope: './', display: 'standalone', background_color: '#dce8f2', theme_color: '#dce8f2', icons: [192, 512].map((n) => ({ src: `icon-${n}.png`, sizes: `${n}x${n}`, type: 'image/png', purpose: 'any maskable' })) }));
+  write('dist/icon.svg', icon);
   console.log('built', Math.round(read('dist/index.html').length / 1024), 'KB');
 }

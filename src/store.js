@@ -43,11 +43,14 @@ export class Store {
     this.#saveSelf(); this.save(); this.connect(); this.onChange();
   }
 
+  /** The move link is somewhere safe, so stop asking. */
+  markSaved() { this.s.saved = true; this.save(); this.onChange(); }
+
   restore(skHex) {
     if (!/^[0-9a-f]{64}$/.test(skHex)) throw new Error('bad link');
     const pk = getPublicKey(hexToBytes(skHex));
     this.net.stop();
-    this.s = { sk: skHex, profile: null, rooms: {}, mine: {}, events: {}, dirty: {}, declined: {}, visited: {} };
+    this.s = { sk: skHex, profile: null, rooms: {}, mine: {}, events: {}, dirty: {}, declined: {}, visited: {}, saved: true };
     this.pk = pk; this.opened.clear(); this.save(); this.net.topics.clear(); this.connect();
   }
 
@@ -156,7 +159,7 @@ export class Store {
 
   // ---- crews
   crew(room) {
-    const v = core.viewCrew(this.docs(room, 'hub'));
+    const v = core.viewCrew(this.docs(room, 'hub'), this.pk);
     return { id: room, ...v, name: v.name || this.s.rooms[room]?.name || 'Crew' };
   }
   crews() { return this.crewIds().map((id) => this.crew(id)).sort((a, b) => a.name.localeCompare(b.name)); }
@@ -175,14 +178,20 @@ export class Store {
 
   #applySelf(doc) {
     if (doc.me?.profile) this.s.profile = doc.me.profile;
-    for (const [id, r] of Object.entries(doc.rooms || {})) if (/^[0-9a-f]{64}$/.test(r.key) && wire.roomId(r.key) === id) this.s.rooms[id] = r;
+    for (const [id, r] of Object.entries(doc.rooms || {})) if (/^[0-9a-f]{64}$/.test(r.key) && wire.roomId(r.key) === id) {
+      this.s.visited[id] ||= Date.now();
+      this.s.rooms[id] = r;
+    }
     this.connect();
   }
 
   #enter(key, name) {
     const id = wire.roomId(key);
     this.s.rooms[id] = { key, name, left: false, at: Date.now() };
-    this.#writeProfile(id); this.#saveSelf(); this.connect();
+    this.s.visited[id] = Date.now();
+    this.#writeProfile(id);
+    this.edit(id, 'hub', (d) => { if (!d.me.joined) core.setEntry(d, 'me', 'joined', {}); });
+    this.#saveSelf(); this.connect();
     return id;
   }
 
@@ -203,6 +212,36 @@ export class Store {
     this.#writeProfile(room, true);
     this.s.rooms[room] = { ...this.s.rooms[room], left: true, at: Date.now() };
     this.#saveSelf(); this.flush(); this.onChange();
+  }
+
+  /** Someone here already has my name. It may be me, from before I lost my phone. */
+  twin(room) {
+    if (this.s.mine[room]?.hub?.me?.was || this.s.declined[`twin ${room}`]) return null;
+    const name = this.s.profile.name.trim().toLowerCase();
+    return Object.values(this.crew(room).people).find((p) => p.pk !== this.pk && p.name.trim().toLowerCase() === name) || null;
+  }
+  claim(room, pk) { this.edit(room, 'hub', (d) => core.setEntry(d, 'me', 'was', { v: pk })); }
+
+  // ---- what's new
+  look(room, mix = '') { this.s.visited[mix ? `${room}|${mix}` : room] = Date.now(); this.save(); }
+  since(room, mix = '') { return this.s.visited[mix ? `${room}|${mix}` : room] || this.s.visited[room] || this.s.rooms[room].at; }
+
+  /** Everything other people did in a crew since I last looked. */
+  news(room, from = null) {
+    const c = this.crew(room);
+    const start = from ?? this.since(room);
+    const out = [];
+    const came = Object.values(c.people).filter((p) => p.pk !== this.pk && p.joined > start);
+    for (const p of came.filter((x) => x.again)) out.push({ kind: 'back', who: p.pk, at: p.joined });
+    const joined = came.filter((x) => !x.again);
+    if (joined.length) out.push({ kind: 'joined', names: joined.map((p) => p.name), at: Math.max(...joined.map((p) => p.joined)) });
+    for (const m of c.deleted) if (m.at > start && m.by !== this.pk) out.push({ kind: 'deleted', who: m.by, mix: m, at: m.at });
+    for (const m of c.mixes) {
+      const t = from ?? this.since(room, m.id);
+      const fresh = this.mix(room, m.id).songs.filter((s) => s.by !== this.pk && s.at > t);
+      if (fresh.length) out.push({ kind: 'songs', mix: m, songs: fresh, at: Math.max(...fresh.map((s) => s.at)) });
+    }
+    return out.sort((a, b) => b.at - a.at);
   }
 
   renameCrew(room, name) { this.edit(room, 'hub', (d) => core.setEntry(d, 'info', 'name', { v: name })); }
@@ -253,8 +292,10 @@ export class Store {
 
   /** Moves my own marks to the replacement crew, then steps out of the old one. */
   #carryOver(from, to) {
-    for (const [doc, body] of Object.entries(clone(this.s.mine[from] || {}))) {
-      if (doc === 'hub') continue;
+    const who = core.sameAs(this.docs(from, 'hub'), this.pk);
+    for (const { id: doc } of this.crew(from).mixes) {
+      // Includes marks from before a lost phone.
+      const body = Object.entries(this.docs(from, doc)).filter(([pk]) => who(pk) === this.pk).reduce((all, [, d]) => core.mergeDocs(all, d), {});
       const { got, react, guess, keep } = body;
       this.edit(to, doc, (d) => Object.assign(d, core.mergeDocs(d, clean({ got, react, guess, keep }))));
     }
@@ -282,10 +323,11 @@ export class Store {
     return id;
   }
   editMix(room, id, patch) {
-    const { name, guess } = this.crew(room).mixes.find((m) => m.id === id);
-    this.edit(room, 'hub', (d) => core.setEntry(d, 'mixes', id, { name, guess, ...patch }));
+    const c = this.crew(room);
+    const { name, guess, at } = [...c.mixes, ...c.deleted].find((m) => m.id === id);
+    this.edit(room, 'hub', (d) => core.setEntry(d, 'mixes', id, { name, guess, ...patch, ...(patch.gone ? { by: this.pk } : {}) }, Math.max(Date.now(), at + 1)));
   }
-  mix(room, id) { return core.viewMix(this.docs(room, id)); }
+  mix(room, id) { return core.viewMix(this.docs(room, id), core.sameAs(this.docs(room, 'hub'), this.pk)); }
   put(room, mix, field, key, value) { this.edit(room, mix, (d) => core.setEntry(d, field, key, value)); }
 
   addSong(room, mix, song) {
@@ -300,6 +342,9 @@ export class Store {
   removeSong(room, mix, song) { this.edit(room, mix, (d) => core.setEntry(d, 'rm', song.id, {}, Math.max(Date.now(), song.at + 1))); }
 
   todo(room, mix) { return this.mix(room, mix).songs.filter((s) => !s.got[this.pk]); }
+
+  /** Songs I put in my own playlist that the crew has since removed. */
+  takeOut(room, mix) { return this.mix(room, mix).removed.filter((s) => s.has.includes(this.pk)); }
 
   /** saved: reached a relay. waiting: still only on this phone. */
   syncState() {

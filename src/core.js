@@ -91,19 +91,41 @@ export function songLink(svc, song) {
   return { url, exact: false };
 }
 
+/**
+ * Someone who lost their phone and came back has a new id. They can say "that was me",
+ * and the old id then counts as theirs. `self` is never folded into anyone else, so nobody
+ * can take over the marks on your own screen.
+ */
+export function sameAs(hubs, self = '') {
+  const was = {};
+  for (const [pk, doc] of Object.entries(hubs)) {
+    const old = doc.me?.was?.v;
+    if (/^[0-9a-f]{64}$/.test(old || '') && old !== pk && old !== self && hubs[old] && !own(was, old)) was[old] = pk;
+  }
+  return (pk) => {
+    const seen = new Set([pk]);
+    let at = pk;
+    while (own(was, at)) { at = was[at]; if (seen.has(at)) return pk; seen.add(at); }
+    return at;
+  };
+}
+
 /** Everyone's hubs -> crew name, people, mixes. */
-export function viewCrew(hubs) {
+export function viewCrew(hubs, self = '') {
+  const who = sameAs(hubs, self);
   const people = {};
   let info = {};
   let mixes = {};
   for (const [pk, doc] of Object.entries(hubs)) {
     const me = doc.me?.profile;
-    if (me && !me.left) {
+    if (me && !me.left && who(pk) === pk) {
       people[pk] = {
         pk,
         name: str(me.name, 24) || 'Friend',
         svc: own(SERVICES, me.svc) ? me.svc : 'apple',
         color: Number.isInteger(me.color) ? Math.abs(me.color) % 8 : 0,
+        joined: doc.me.joined?.at || 0,
+        again: !!doc.me.was?.v,
       };
     }
     info = mergeDocs({ i: info }, { i: doc.info || {} }).i;
@@ -112,6 +134,9 @@ export function viewCrew(hubs) {
   return {
     name: str(info.name?.v, 40),
     people,
+    deleted: Object.entries(mixes).filter(([, m]) => m.gone)
+      .map(([id, m]) => ({ id, name: str(m.name, 50) || 'Untitled mix', guess: !!m.guess, by: who(str(m.by, 64)), at: m.at }))
+      .sort((a, b) => b.at - a.at),
     mixes: Object.entries(mixes)
       .filter(([, m]) => !m.gone)
       .map(([id, m]) => ({ id, name: str(m.name, 50) || 'Untitled mix', guess: !!m.guess, at: m.at }))
@@ -120,13 +145,15 @@ export function viewCrew(hubs) {
 }
 
 /** Everyone's notes for one mix -> the song list each person sees. */
-export function viewMix(docs) {
+export function viewMix(given, who = (pk) => pk) {
+  const docs = {};
+  for (const [pk, doc] of Object.entries(given)) docs[who(pk)] = mergeDocs(docs[who(pk)], doc);
   const adds = {};
   const gone = {};
   const links = {};
   for (const [pk, doc] of Object.entries(docs)) {
     for (const [id, a] of Object.entries(doc.add || {})) {
-      const by = /^[0-9a-f]{64}$/.test(a.by || '') ? a.by : pk;
+      const by = /^[0-9a-f]{64}$/.test(a.by || '') ? who(a.by) : pk;
       // The first person to add a song keeps the credit.
       const cand = { ...a, by };
       (adds[id] ||= []).push(cand);
@@ -135,9 +162,14 @@ export function viewMix(docs) {
     for (const [k, l] of Object.entries(doc.links || {})) links[k] = newer(links[k], l);
   }
   const songs = [];
+  const removed = [];
   for (const [id, list] of Object.entries(adds)) {
     const live = list.filter((a) => a.at > (gone[id] || 0)).sort((x, y) => x.at - y.at || (x.by < y.by ? -1 : 1));
-    if (!live.length) continue;
+    if (!live.length) {
+      const last = list.sort((x, y) => y.at - x.at)[0];
+      removed.push({ id, title: str(last.title, 200), artist: str(last.artist, 200), art: artUrl(last.art), links: {}, has: Object.keys(docs).filter((pk) => own(docs[pk].got || {}, id)?.v) });
+      continue;
+    }
     const a = live[0];
     const pic = live.find((x) => x.art) || a;
     const exact = {};
@@ -152,7 +184,7 @@ export function viewMix(docs) {
       const r = own(doc.react || {}, id)?.v;
       if (REACTIONS.includes(r)) react[pk] = r;
       const g = own(doc.guess || {}, id)?.v;
-      if (g) guess[pk] = g;
+      if (typeof g === 'string') guess[pk] = who(g);
     }
     songs.push({
       id, by: a.by, at: a.at, title: str(a.title, 200), artist: str(a.artist, 200), note: str(a.note, 140),
@@ -170,7 +202,7 @@ export function viewMix(docs) {
       if (url && (!keepers[svc] || k.at < keepers[svc].at)) keepers[svc] = { pk, url, at: k.at };
     }
   }
-  return { songs, keepers };
+  return { songs, keepers, removed };
 }
 
 export const REACTIONS = ['🔥', '😭', '💀', '🫶', '🕺', '😴'];
