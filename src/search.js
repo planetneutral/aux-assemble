@@ -1,7 +1,18 @@
 // Finds songs by name. No key, no account. If both lookups fail, people can type a song in by hand.
 import { artUrl, previewUrl, serviceUrl } from './core.js';
 
-async function getJson(url) {
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** The song list turns some requests away at random. Asking again usually works. */
+async function getJson(url, waits = [500, 1500]) {
+  try { return await getOnce(url); } catch (e) {
+    if (!waits.length) throw e;
+    await pause(waits[0]);
+    return getJson(url, waits.slice(1));
+  }
+}
+
+async function getOnce(url) {
   const stop = new AbortController();
   const t = setTimeout(() => stop.abort(), 8000);
   try {
@@ -28,9 +39,11 @@ export async function searchSongs(term) {
     const j = await getJson(`https://itunes.apple.com/search?media=music&entity=song&limit=15&term=${encodeURIComponent(key)}`);
     list = j.results.filter((x) => x.trackName && x.artistName).map(fromApple);
   } catch {
-    const j = await getJson(`https://musicbrainz.org/ws/2/recording?fmt=json&limit=15&query=${encodeURIComponent(key)}`);
+    const j = await getJson(`https://musicbrainz.org/ws/2/recording?fmt=json&dismax=true&limit=15&query=${encodeURIComponent(key)}`, [1200]);
     list = (j.recordings || []).map((r) => ({ title: r.title, artist: (r['artist-credit'] || []).map((a) => a.name + (a.joinphrase || '')).join(''), album: r.releases?.[0]?.title || '', links: {} }))
       .filter((s) => s.title && s.artist);
+    list.backup = true;
+    return list; // not kept, so the next search tries the main list again
   }
   cache.set(key, list);
   return list;

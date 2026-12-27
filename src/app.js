@@ -4,7 +4,7 @@ import { searchSongs, lookupLink } from './search.js';
 import { seedDemo, demoSearch } from './demo.js';
 
 const VERSION = '0.1.0';
-const RELAYS = window.AUX_RELAYS || ['wss://relay.primal.net', 'wss://relay.ditto.pub', 'wss://relay.coinos.io', 'wss://relay.damus.io'];
+const RELAYS = window.AUX_RELAYS || ['wss://relay.primal.net', 'wss://relay.ditto.pub', 'wss://relay.coinos.io'];
 const DEMO = !!window.AUX_DEMO || new URLSearchParams(location.search).has('demo');
 const COLORS = ['Tangerine', 'Blueberry', 'Strawberry', 'Grape', 'Lime', 'Teal', 'Bubblegum', 'Lemon'];
 const memory = () => { const m = {}; return { getItem: (k) => m[k] ?? null, setItem: (k, v) => { m[k] = v; } }; };
@@ -468,7 +468,7 @@ function addSong(room, id) {
   const input = h('input', { id: 'q', type: 'search', placeholder: 'Song or artist', autocomplete: 'off', enterkeyhint: 'search' });
   let run = 0; let wait;
   const hand = () => btn('Type it in myself', () => byHand(room, id, input.value));
-  const show = (list) => box.replaceChildren(...(list.length ? list.map((s) => h('button', { type: 'button', class: 'hit', onclick: () => noteSheet(room, id, s) }, art(s), h('span', { class: 'words' }, h('span', { class: 'title' }, s.title), h('span', { class: 'artist' }, [s.artist, s.album].filter(Boolean).join(', '))))) : [h('p', {}, 'No match. Check the spelling, or type it in yourself.')]), hand());
+  const show = (list) => box.replaceChildren(...(list.backup ? [h('p', { class: 'hint' }, 'The main song list is busy, so this is a backup list. Check the artist before you pick.')] : []), ...(list.length ? list.map((s) => h('button', { type: 'button', class: 'hit', onclick: () => noteSheet(room, id, s) }, art(s), h('span', { class: 'words' }, h('span', { class: 'title' }, s.title), h('span', { class: 'artist' }, [s.artist, s.album].filter(Boolean).join(', '))))) : [h('p', {}, 'No match. Check the spelling, or type it in yourself.')]), hand());
   const find = async () => {
     const q = input.value.trim(); const n = ++run;
     if (q.length < 2) return box.replaceChildren();
