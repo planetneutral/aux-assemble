@@ -576,7 +576,7 @@ function addSong(room, id) {
       if (DEMO) list = await demoSearch(q);
       else { const exact = await lookupLink(q); list = exact ? [exact] : await searchSongs(q); }
       if (n === run) show(list);
-    } catch { if (n === run) box.replaceChildren(h('p', {}, 'Search isn\'t answering. Wait a minute and try again, or type the song in yourself.'), hand()); }
+    } catch { if (n === run) box.replaceChildren(...(COPY ? [h('p', { class: 'hint', id: 'source' }, 'List: none answered.')] : []), h('p', {}, 'Search isn\'t answering. Wait a minute and try again, or type the song in yourself.'), hand()); }
   };
   input.addEventListener('input', () => { clearTimeout(wait); wait = setTimeout(find, 650); });
   openSheet('Add a song', () => [h('form', { class: 'form stack', onsubmit: (e) => { e.preventDefault(); clearTimeout(wait); find(); } }, h('label', { for: 'q' }, 'Search by name'), input), DEMO ? h('p', { class: 'hint' }, 'The try-out knows 24 songs. Try "killers" or "dreams".') : null, box]);
