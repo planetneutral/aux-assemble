@@ -30,3 +30,11 @@ export function rank(list, term) {
   }).sort((a, b) => a[0] - b[0])[0][1];
   return [...groups.values()].sort((a, b) => place(a) - place(b)).slice(0, 15).map(pick);
 }
+
+/** Same recording by name: the title matches with or without its brackets, one artist line holds every word of the other, and neither is an odd version alone. */
+export function sameSong(a, b) {
+  const odd = (s) => VAR.test(fold(s.title).replace(bare(s.title), ''));
+  const words = (t) => fold(t).split(' ').filter((w) => w && w !== 'and' && w !== 'the');
+  const x = words(a.artist); const y = words(b.artist); const within = (p, q) => p.length > 0 && p.every((w) => q.includes(w));
+  return (fold(a.title) === fold(b.title) || bare(a.title) === bare(b.title) || fold(a.title) === bare(b.title)) && (within(x, y) || within(y, x)) && odd(a) === odd(b);
+}

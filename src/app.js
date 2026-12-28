@@ -1,6 +1,6 @@
 import * as core from './core.js';
 import { Store, DemoStore, STORE_NAME } from './store.js';
-import { searchSongs, lookupLink } from './search.js';
+import { searchSongs, lookupLink, exactApple } from './search.js';
 import { seedDemo, demoSearch } from './demo.js';
 
 const VERSION = '0.3.0';
@@ -130,7 +130,7 @@ function draw() {
   const screen = !store.s.profile ? hello : { home, crew, mix, catchup, first, keep: keepScreen, me: meScreen }[place.at] || home;
   const kids = screen();
   if (!kids) { place = { at: 'home' }; return draw(); }
-  $app.replaceChildren(...[browserWarning(), ...[kids].flat(Infinity)].filter(Boolean));
+  $app.replaceChildren(...[COPY ? h('p', { class: 'note', id: 'copy' }, `Test copy ${VERSION}, build 2. Not the real app.`) : null, browserWarning(), ...[kids].flat(Infinity)].filter(Boolean));
 }
 let drawSoon;
 store.onChange = () => {
@@ -462,6 +462,18 @@ const OPEN_HOW = {
   spotify: 'In Spotify, press the plus or the three dots, then add it to your playlist.',
   youtube: 'In YouTube Music, press the three dots, then Save to playlist.',
 };
+/** The button for one song. A search link copies the name too, since a music app may open without searching. */
+const looked = new Set();
+function openIn(room, id, s) {
+  const svc = mySvc(); const l = core.songLink(svc, s); const key = `${room}|${id}|${s.id}`;
+  if (!l.exact && svc === 'apple' && !DEMO && !looked.has(key)) {
+    looked.add(key);
+    exactApple(s).then((url) => { if (url) store.put(room, id, 'links', `${s.id}|apple`, { url }); }).catch(() => looked.delete(key));
+  }
+  const name = `${s.title} ${s.artist}`;
+  return { exact: l.exact, button: link(l.exact ? `Open in ${svcName(svc)}` : `Find in ${svcName(svc)}`, l.url, 'main', l.exact ? undefined : () => { navigator.clipboard?.writeText(name).catch(() => {}); }),
+    hint: l.exact ? '' : `This also copies the song name. If ${svcName(svc)} opens without searching, press Search and paste.` };
+}
 function startCatchup(c, m) {
   queue = store.todo(c.id, m.id).reverse().map((s) => s.id);
   go({ at: 'catchup', id: c.id, mix: m.id, n: 0 });
@@ -477,15 +489,15 @@ function catchup() {
     const left = store.todo(c.id, m.id).length;
     return [top('', back), h('section', { class: 'finish' }, h('h1', {}, left ? 'End of the line' : 'All caught up'), h('p', { class: 'lead' }, left ? `You skipped ${plural(left, 'song')}. They'll wait for you.` : `${m.name} is all in your ${svcName(mySvc())}.`), btn('Back to the mix', () => go(back), 'main wide'))];
   }
-  const l = core.songLink(mySvc(), s);
+  const l = openIn(c.id, m.id, s);
   const next = () => { place = { ...place, n: place.n + 1 }; history.replaceState(place, ''); draw(); window.scrollTo(0, 0); };
   return [
     top('', back, h('span', { class: 'count' }, `${place.n + 1} of ${queue.length}`)),
     h('section', { class: 'grab' }, art(s, 'huge'), h('h1', {}, s.title), h('p', { class: 'lead' }, s.artist),
       s.note ? h('q', {}, s.note) : null,
-      h('div', { class: 'stack' }, link(l.exact ? `Open in ${svcName(mySvc())}` : `Find in ${svcName(mySvc())}`, l.url, 'main'),
+      h('div', { class: 'stack' }, l.button,
         btn('Got it, next', () => { attempt(() => store.put(c.id, m.id, 'got', s.id, { v: 1 })); next(); }), btn('Skip for now', next, 'quiet')),
-      h('p', { class: 'hint' }, OPEN_HOW[mySvc()])),
+      l.hint ? h('p', { class: 'hint' }, l.hint) : null, h('p', { class: 'hint' }, OPEN_HOW[mySvc()])),
   ];
 }
 
@@ -505,7 +517,7 @@ function songSheet(room, id, sid) {
   openSheet(s0.title, () => {
     const s = get(); const c = store.crew(room); const m = c.mixes.find((x) => x.id === id);
     if (!s || !m) return null;
-    const l = core.songLink(mySvc(), s); const me = store.me;
+    const l = openIn(room, id, s); const me = store.me;
     const put = (f, v) => attempt(() => store.put(room, id, f, sid, { v }));
     const secret = hidden(s, m.guess);
     const got = Object.keys(s.got).map((pk) => c.people[pk]).filter(Boolean);
@@ -515,7 +527,7 @@ function songSheet(room, id, sid) {
       h('div', { class: 'song-top' }, art(s, 'large'), h('div', {}, h('p', { class: 'lead' }, s.artist), secret ? null : h('p', {}, `Added by ${adder}`), s.note ? h('q', {}, s.note) : null)),
       secret ? h('section', {}, h('h3', {}, 'Who added this?'), h('div', { class: 'row' }, Object.values(c.people).filter((p) => p.pk !== me).map((p) => btn([dot(p), ` ${p.name}`], () => { put('guess', p.pk); toast(p.pk === s.by ? `Yes, it was ${p.name}.` : `Nope. It was ${c.people[s.by]?.name || 'someone who left'}.`); })))) : null,
       m.guess && mine ? h('p', { class: 'hint' }, mine === s.by ? 'You guessed right.' : `You guessed ${c.people[mine]?.name || 'someone else'}.`) : null,
-      h('div', { class: 'stack' }, link(l.exact ? `Open in ${svcName(mySvc())}` : `Find in ${svcName(mySvc())}`, l.url, 'main'),
+      h('div', { class: 'stack' }, l.button, l.hint ? h('p', { class: 'hint' }, l.hint) : null,
         btn(s.got[me] ? 'Take back "Got it"' : 'Got it', () => put('got', s.got[me] ? 0 : 1)), playButton(s)),
       s.preview ? h('p', { class: 'hint' }, 'Clip provided courtesy of iTunes. ', s.links.apple ? h('a', { href: s.links.apple, target: '_blank', rel: 'noopener noreferrer' }, 'Get it on Apple Music') : null) : null,
       h('section', {}, h('h3', {}, 'React'), h('div', { class: 'reacts' }, core.REACTIONS.map((r) => {
@@ -564,7 +576,7 @@ function addSong(room, id) {
   const input = h('input', { id: 'q', type: 'search', placeholder: 'Song or artist', autocomplete: 'off', enterkeyhint: 'search' });
   let run = 0; let wait;
   const hand = () => btn('Type it in myself', () => byHand(room, id, input.value));
-  const source = (list) => (COPY ? [h('p', { class: 'hint', id: 'source' }, `List: ${list.backup ? 'backup' : 'Apple'}. Apple tries: ${list.tries ?? 0}.`)] : []);
+  const source = (list) => (COPY ? [h('p', { class: 'hint', id: 'source' }, `List: ${list.backup ? 'backup' : 'Apple'}. Apple tries: ${list.tries ?? 0}.${list.main ? ` Apple: ${list.main}.` : ''}`)] : []);
   const show = (list) => box.replaceChildren(...source(list), ...(list.backup ? [h('p', { class: 'hint' }, 'Apple\'s list is busy. Check the artist before you pick.')] : []), ...(list.length ? list.map((s) => h('button', { type: 'button', class: 'hit', onclick: () => noteSheet(room, id, s) }, art(s), h('span', { class: 'words' }, h('span', { class: 'title' }, s.title), h('span', { class: 'artist' }, [s.artist, s.album, s.year].filter(Boolean).join(', '))))) : [h('p', {}, 'No match. Check the spelling, or type it in yourself.')]), ...(list.length && !list.backup && !DEMO ? [h('p', { class: 'hint' }, 'Songs and covers from Apple Music.')] : []), hand());
   const find = async () => {
     const q = input.value.trim(); const n = ++run;
@@ -576,7 +588,7 @@ function addSong(room, id) {
       if (DEMO) list = await demoSearch(q);
       else { const exact = await lookupLink(q); list = exact ? [exact] : await searchSongs(q); }
       if (n === run) show(list);
-    } catch { if (n === run) box.replaceChildren(...(COPY ? [h('p', { class: 'hint', id: 'source' }, 'List: none answered.')] : []), h('p', {}, 'Search isn\'t answering. Wait a minute and try again, or type the song in yourself.'), hand()); }
+    } catch (e) { if (n === run) box.replaceChildren(...(COPY ? [h('p', { class: 'hint', id: 'source' }, `List: none. Apple: ${e.lists?.main || e.why || 'unknown'}, ${e.lists?.tries || 1} tries. Backup: ${e.lists?.backup || 'not asked'}.`)] : []), h('p', {}, 'Search isn\'t answering. Wait a minute and try again, or type the song in yourself.'), hand()); }
   };
   input.addEventListener('input', () => { clearTimeout(wait); wait = setTimeout(find, 650); });
   openSheet('Add a song', () => [h('form', { class: 'form stack', onsubmit: (e) => { e.preventDefault(); clearTimeout(wait); find(); } }, h('label', { for: 'q' }, 'Search by name'), input), DEMO ? h('p', { class: 'hint' }, 'The try-out knows 24 songs. Try "killers" or "dreams".') : null, box]);

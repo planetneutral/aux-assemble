@@ -32,7 +32,7 @@ try {
   assert.equal(await jay.locator('.song b').count(), 0, 'names are shown as text, never run as page code');
   await tap(jay, 'Start grabbing');
   const href = await jay.locator('a.main').getAttribute('href'); assert.equal(href, 'https://music.amazon.com/search/red%20song%20Band%20%3Cb%3Ex%3C%20b%3E');
-  assert.match(await jay.locator('.grab .hint').innerText(), /Amazon Music/);
+  assert.match(await jay.locator('.grab .hint').last().innerText(), /Amazon Music/);
   await tap(jay, 'Got it, next'); await tap(jay, 'Got it, next'); await sees(jay, 'All caught up'); await tap(jay, 'Back to the mix'); await sees(jay, 'You have every song');
   await tap(jay, 'Share my playlist'); await jay.getByLabel('Amazon Music playlist link').fill('https://evil.io/x'); await tap(jay, 'Share it'); await sees(jay, "That link isn't from Amazon Music.");
   await jay.getByLabel('Amazon Music playlist link').fill('https://music.amazon.com/user-playlists/abc'); await tap(jay, 'Share it');

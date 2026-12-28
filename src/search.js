@@ -1,6 +1,6 @@
 // Finds songs by name. No key, no account. If both lookups fail, people can type a song in by hand.
 import { artUrl, previewUrl, serviceUrl } from './core.js';
-import { rank } from './rank.js';
+import { rank, sameSong } from './rank.js';
 
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -19,8 +19,11 @@ async function getOnce(url) {
   const t = setTimeout(() => stop.abort(), 8000);
   try {
     const r = await fetch(url, { cache: globalThis.AUX_COPY ? 'no-store' : 'default', signal: stop.signal, referrerPolicy: 'no-referrer', credentials: 'omit' });
-    if (!r.ok) throw new Error(String(r.status));
+    if (!r.ok) throw Object.assign(new Error(String(r.status)), { why: `refused (${r.status})` });
     return await r.json();
+  } catch (e) {
+    e.why = e.why || (e.name === 'AbortError' ? 'timed out' : navigator.onLine === false ? 'no connection' : e.name === 'TypeError' ? 'blocked, or no connection' : 'unreadable answer');
+    throw e;
   } finally { clearTimeout(t); }
 }
 
@@ -59,14 +62,22 @@ export async function searchSongs(term) {
     // Never add media=music: Apple then sends iPhones to its Music app instead of answering.
     const j = await getJson(`https://itunes.apple.com/search?entity=song&limit=50&term=${encodeURIComponent(key)}`, undefined, () => { tries += 1; });
     list = rank(j.results, key).map(fromApple);
-  } catch {
-    const j = await getJson(`https://musicbrainz.org/ws/2/recording?fmt=json&dismax=true&limit=100&query=${encodeURIComponent(key)}`, [1200]);
+  } catch (main) {
+    const why = { tries, main: main.why || 'unreadable answer' };
+    let j; // often busy for a second or two, so ask three times
+    try { j = await getJson(`https://musicbrainz.org/ws/2/recording?fmt=json&dismax=true&limit=100&query=${encodeURIComponent(key)}`, [1200, 2500]); } catch (e) { throw Object.assign(e, { lists: { ...why, backup: e.why } }); }
     const found = (j.recordings || []).map(fromBackup).sort((a, b) => b.studio - a.studio);
     list = rank(found, key).map((x) => ({ ...fromApple(x), links: {} }));
-    return Object.assign(list, { backup: true, tries }); // not kept, so the next search tries the main list again
+    return Object.assign(list, { backup: true, tries, main: why.main }); // not kept, so the next search tries the main list again
   }
   cache.set(key, Object.assign(list, { tries }));
   return list;
+}
+
+/** A song typed by hand has no link, and Apple's app may open without searching. Finds the exact song when the main list has it. */
+export async function exactApple(song) {
+  const list = await searchSongs(`${song.title} ${song.artist}`);
+  return (!list.backup && list.find((x) => x.links.apple && sameSong(song, x))?.links.apple) || '';
 }
 
 /** A pasted Apple Music link already names the exact song. */
