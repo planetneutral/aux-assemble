@@ -1,9 +1,9 @@
 import * as core from './core.js';
-import { Store, DemoStore } from './store.js';
+import { Store, DemoStore, STORE_NAME } from './store.js';
 import { searchSongs, lookupLink } from './search.js';
 import { seedDemo, demoSearch } from './demo.js';
 
-const VERSION = '0.2.1';
+const VERSION = '0.3.0';
 const installed = () => navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
 const iphone = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const phone = iphone || /Android/.test(navigator.userAgent);
@@ -11,6 +11,7 @@ let installAsk = null;
 window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installAsk = e; });
 const RELAYS = window.AUX_RELAYS || ['wss://relay.primal.net', 'wss://relay.ditto.pub', 'wss://relay.coinos.io'];
 const DEMO = !!window.AUX_DEMO || new URLSearchParams(location.search).has('demo');
+const COPY = !!window.AUX_COPY; // a trial copy that says where each search came from
 const COLORS = ['Tangerine', 'Blueberry', 'Strawberry', 'Grape', 'Lime', 'Teal', 'Bubblegum', 'Lemon'];
 const memory = () => { const m = {}; return { getItem: (k) => m[k] ?? null, setItem: (k, v) => { m[k] = v; } }; };
 
@@ -563,7 +564,8 @@ function addSong(room, id) {
   const input = h('input', { id: 'q', type: 'search', placeholder: 'Song or artist', autocomplete: 'off', enterkeyhint: 'search' });
   let run = 0; let wait;
   const hand = () => btn('Type it in myself', () => byHand(room, id, input.value));
-  const show = (list) => box.replaceChildren(...(list.backup ? [h('p', { class: 'hint' }, 'The main song list is busy, so this is a backup list. Check the artist before you pick.')] : []), ...(list.length ? list.map((s) => h('button', { type: 'button', class: 'hit', onclick: () => noteSheet(room, id, s) }, art(s), h('span', { class: 'words' }, h('span', { class: 'title' }, s.title), h('span', { class: 'artist' }, [s.artist, s.album].filter(Boolean).join(', '))))) : [h('p', {}, 'No match. Check the spelling, or type it in yourself.')]), hand());
+  const source = (list) => (COPY ? [h('p', { class: 'hint', id: 'source' }, `List: ${list.backup ? 'backup' : 'Apple'}. Apple tries: ${list.tries ?? 0}.`)] : []);
+  const show = (list) => box.replaceChildren(...source(list), ...(list.backup ? [h('p', { class: 'hint' }, 'Apple\'s list is busy. Check the artist before you pick.')] : []), ...(list.length ? list.map((s) => h('button', { type: 'button', class: 'hit', onclick: () => noteSheet(room, id, s) }, art(s), h('span', { class: 'words' }, h('span', { class: 'title' }, s.title), h('span', { class: 'artist' }, [s.artist, s.album, s.year].filter(Boolean).join(', '))))) : [h('p', {}, 'No match. Check the spelling, or type it in yourself.')]), ...(list.length && !list.backup && !DEMO ? [h('p', { class: 'hint' }, 'Songs and covers from Apple Music.')] : []), hand());
   const find = async () => {
     const q = input.value.trim(); const n = ++run;
     if (q.length < 2) return box.replaceChildren();
@@ -608,7 +610,7 @@ function meScreen() {
       h('li', {}, 'Those servers can see your internet address, like any website you visit.'),
       h('li', {}, 'Song search asks Apple\'s public song list. It gets the words you type, not your name.'),
       h('li', {}, 'No ads and no tracking.'))),
-    h('section', {}, h('h2', {}, `Version ${VERSION}`), h('ul', { class: 'facts' }, h('li', {}, 'New: nothing.'), h('li', {}, 'Changed: the app is now called Aux Assemble.'), h('li', {}, 'Fixed: nothing.'))), h('section', {}, h('h2', {}, 'Version 0.2.0'), h('ul', { class: 'facts' }, h('li', {}, 'New: a reminder to keep your crews safe, home screen app, what\'s new since you last looked, songs to take out, bringing back a deleted mix, picking up where you left off after losing a phone.'), h('li', {}, 'Changed: you start with one playlist to send a friend. Group chat messages no longer let people in.'), h('li', {}, 'Fixed: grabbing songs said one tap. It takes a few.'))),
+    h('section', {}, h('h2', {}, `Version ${VERSION}`), h('ul', { class: 'facts' }, h('li', {}, 'New: song search shows the album and year.'), h('li', {}, 'Changed: the best known version comes first, and each recording shows once.'), h('li', {}, 'Fixed: song search on iPhone uses the main song list.'))), h('section', {}, h('h2', {}, 'Version 0.2.1'), h('ul', { class: 'facts' }, h('li', {}, 'New: nothing.'), h('li', {}, 'Changed: the app is now called Aux Assemble.'), h('li', {}, 'Fixed: nothing.'))), h('section', {}, h('h2', {}, 'Version 0.2.0'), h('ul', { class: 'facts' }, h('li', {}, 'New: a reminder to keep your crews safe, home screen app, what\'s new since you last looked, songs to take out, bringing back a deleted mix, picking up where you left off after losing a phone.'), h('li', {}, 'Changed: you start with one playlist to send a friend. Group chat messages no longer let people in.'), h('li', {}, 'Fixed: grabbing songs said one tap. It takes a few.'))),
   ];
 }
 
@@ -620,7 +622,7 @@ async function start() {
   if (!DEMO) {
     store.connect(); navigator.storage?.persist?.();
     window.addEventListener('hashchange', () => { readHash(); draw(); });
-    window.addEventListener('storage', (e) => { if (e.key === 'auxassemble') { store.load(); store.opened.clear(); store.connect(); store.onChange(); } });
+    window.addEventListener('storage', (e) => { if (e.key === STORE_NAME) { store.load(); store.opened.clear(); store.connect(); store.onChange(); } });
     const wake = () => { if (!document.hidden) store.net.wake(); };
     document.addEventListener('visibilitychange', wake); window.addEventListener('online', wake);
   }

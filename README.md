@@ -20,6 +20,11 @@ The live page is served from `docs/`: after a build, copy `index.html`, the mani
 
 ## Versions
 
+### 0.3.0 (in testing, not live yet)
+- **New:** song search shows the album and year.
+- **Changed:** the best known version comes first, and each recording shows once.
+- **Fixed:** song search on iPhone uses the main song list.
+
 ### 0.2.1
 - **New:** nothing.
 - **Changed:** the app is now called Aux Assemble.

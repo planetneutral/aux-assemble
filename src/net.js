@@ -5,13 +5,15 @@ import { v2 as nip44 } from 'nostr-tools/nip44';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex, hexToBytes, utf8ToBytes } from '@noble/hashes/utils.js';
 
+/** A test copy uses its own name, so its crews and saved data stay apart from real ones. */
+export const NAME = globalThis.AUX_COPY ? 'auxtest' : 'auxassemble';
 export const KIND = 30078;
 export const MAX_NOTE_BYTES = 40000;
 
 export const hash = (s) => bytesToHex(sha256(utf8ToBytes(s))).slice(0, 40);
-export const roomId = (keyHex) => hash(`auxassemble room ${keyHex}`);
-export const inboxId = (pk) => hash(`auxassemble inbox ${pk}`);
-export const selfId = (skHex) => hash(`auxassemble self ${skHex}`);
+export const roomId = (keyHex) => hash(`${NAME} room ${keyHex}`);
+export const inboxId = (pk) => hash(`${NAME} inbox ${pk}`);
+export const selfId = (skHex) => hash(`${NAME} self ${skHex}`);
 
 export const seal = (obj, key) => {
   const text = JSON.stringify(obj);

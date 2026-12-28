@@ -78,7 +78,7 @@ dialog[open]{animation:up .22s ease-out}@keyframes up{from{transform:translateY(
 .sheet-body section{margin:2rem 0 0}.song-top{display:flex;gap:1.125rem;align-items:center;margin-bottom:1.5rem}
 .pick{display:flex;align-items:center;gap:.875rem;min-height:3.25rem;cursor:pointer}.pick input{width:1.5rem;height:1.5rem;flex:none;accent-color:var(--c1)}.pick.tall{padding:.5rem 0}
 .reacts{display:grid;grid-template-columns:repeat(6,1fr);gap:.5rem}.react{min-height:3.5rem;border:2px solid var(--line);border-radius:.75rem;background:var(--panel);font-size:1.5rem;cursor:pointer;padding:0}.react b{font-size:1rem;margin-left:.125rem}.react[aria-pressed=true]{border-color:var(--ink);border-width:3px}
-.results{margin-top:1.25rem}.hit{display:flex;align-items:center;gap:1rem;width:100%;padding:.75rem 0;border:0;border-bottom:2px solid var(--line);background:none;text-align:left;cursor:pointer}.results .btn{width:100%;margin-top:1.25rem}
+.results{margin-top:1.25rem}.results .hit+.hint{margin-top:1rem}.hit{display:flex;align-items:center;gap:1rem;width:100%;padding:.75rem 0;border:0;border-bottom:2px solid var(--line);background:none;text-align:left;cursor:pointer}.results .btn{width:100%;margin-top:1.25rem}
 #toast{position:fixed;left:50%;bottom:calc(1.5rem + env(safe-area-inset-bottom));transform:translateX(-50%);width:max-content;max-width:calc(100% - 2.5rem);padding:.875rem 1.375rem;border-radius:.75rem;background:var(--main);color:var(--on-main);font-weight:600;z-index:9}
 #toast[hidden]{display:none}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}

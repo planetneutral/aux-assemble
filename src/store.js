@@ -4,6 +4,9 @@ import { bytesToHex, hexToBytes } from '@noble/hashes/utils.js';
 import * as core from './core.js';
 import * as wire from './net.js';
 
+/** A test copy sits on the same site as the real app, so it must never share its saved data. */
+export const STORE_NAME = wire.NAME;
+
 const stable = (v) => (v && typeof v === 'object' && !Array.isArray(v)
   ? `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${stable(v[k])}`).join(',')}}` : JSON.stringify(v));
 const clone = (v) => JSON.parse(JSON.stringify(v));
@@ -24,13 +27,13 @@ export class Store {
 
   load() {
     let s = null;
-    try { s = JSON.parse(this.storage.getItem('auxassemble')); } catch { /* start clean */ }
+    try { s = JSON.parse(this.storage.getItem(STORE_NAME)); } catch { /* start clean */ }
     this.s = { sk: '', profile: null, rooms: {}, mine: {}, events: {}, dirty: {}, declined: {}, visited: {}, ...(s || {}) };
     this.pk = this.s.sk ? getPublicKey(hexToBytes(this.s.sk)) : '';
   }
 
   save() {
-    try { this.storage.setItem('auxassemble', JSON.stringify(this.s)); this.full = false; } catch { this.full = true; }
+    try { this.storage.setItem(STORE_NAME, JSON.stringify(this.s)); this.full = false; } catch { this.full = true; }
   }
 
   // ---- who I am
