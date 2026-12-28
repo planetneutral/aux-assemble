@@ -24,13 +24,13 @@ export class Store {
 
   load() {
     let s = null;
-    try { s = JSON.parse(this.storage.getItem('auxcrew')); } catch { /* start clean */ }
+    try { s = JSON.parse(this.storage.getItem('auxassemble')); } catch { /* start clean */ }
     this.s = { sk: '', profile: null, rooms: {}, mine: {}, events: {}, dirty: {}, declined: {}, visited: {}, ...(s || {}) };
     this.pk = this.s.sk ? getPublicKey(hexToBytes(this.s.sk)) : '';
   }
 
   save() {
-    try { this.storage.setItem('auxcrew', JSON.stringify(this.s)); this.full = false; } catch { this.full = true; }
+    try { this.storage.setItem('auxassemble', JSON.stringify(this.s)); this.full = false; } catch { this.full = true; }
   }
 
   // ---- who I am

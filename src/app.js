@@ -3,7 +3,7 @@ import { Store, DemoStore } from './store.js';
 import { searchSongs, lookupLink } from './search.js';
 import { seedDemo, demoSearch } from './demo.js';
 
-const VERSION = '0.2.0';
+const VERSION = '0.2.1';
 const installed = () => navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
 const iphone = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const phone = iphone || /Android/.test(navigator.userAgent);
@@ -179,7 +179,7 @@ function readHash() {
 }
 function outsider() {
   openSheet('You\'re not in this crew here', () => [
-    h('p', {}, 'If you use Aux Crew from your home screen, open it there. That\'s where your crews are.'),
+    h('p', {}, 'If you use Aux Assemble from your home screen, open it there. That\'s where your crews are.'),
     h('p', {}, 'New to this? Ask the friend who sent it for the crew link. This link only points to a mix. It can\'t let anyone in.')]);
 }
 function offerJoin() {
@@ -254,7 +254,7 @@ function keepNudge() {
 }
 function keepScreen() {
   const add = iphone
-    ? [h('p', {}, 'In Safari, press the share button, then Add to Home Screen.'), h('p', {}, 'Open Aux Crew from the new icon. It starts empty. Press Paste my move link, and your crews come back.')]
+    ? [h('p', {}, 'In Safari, press the share button, then Add to Home Screen.'), h('p', {}, 'Open Aux Assemble from the new icon. It starts empty. Press Paste my move link, and your crews come back.')]
     : [h('p', {}, 'Then it opens like any other app.'), installAsk ? btn('Add to home screen', async () => { installAsk.prompt(); await installAsk.userChoice; installAsk = null; draw(); }) : h('p', {}, 'In your browser\'s menu, press Add to Home screen or Install.')];
   return [top('', { at: 'home' }), h('h1', {}, 'Keep your crews safe'),
     h('section', {}, h('h2', {}, 'First, copy your move link'), h('p', {}, 'Paste it somewhere only you can see, like your notes. Anyone who has it can act as you.'), btn(store.s.saved ? 'Copy it again' : 'Copy my move link', copyMove, store.s.saved ? 'wide' : 'main wide')),
@@ -409,7 +409,7 @@ function mix() {
         h('span', {}, 'Add a song')),
       v.songs.length ? h('ol', {}, v.songs.map((s, i) => songRow(c, m, s, i, who, i === v.songs.length - 1))) : h('p', { class: 'empty' }, 'Nothing plugged in yet. Add the first song and send the mix to your crew.')),
     Object.keys(c.people).length < 2 ? btn('Send a friend the link', () => shareCrew(c), 'wide')
-      : v.songs.length ? btn('Tell the group chat', () => (DEMO ? toast('In the real app this shares to your group chat.') : share(`New songs in ${m.name} on Aux Crew:`, seeUrl(c.id, m.id))), 'wide') : null,
+      : v.songs.length ? btn('Tell the group chat', () => (DEMO ? toast('In the real app this shares to your group chat.') : share(`New songs in ${m.name} on Aux Assemble:`, seeUrl(c.id, m.id))), 'wide') : null,
   ];
 }
 function takeOutBox(c, m) {
@@ -608,7 +608,7 @@ function meScreen() {
       h('li', {}, 'Those servers can see your internet address, like any website you visit.'),
       h('li', {}, 'Song search asks Apple\'s public song list. It gets the words you type, not your name.'),
       h('li', {}, 'No ads and no tracking.'))),
-    h('section', {}, h('h2', {}, `Version ${VERSION}`), h('ul', { class: 'facts' }, h('li', {}, 'New: a reminder to keep your crews safe, home screen app, what\'s new since you last looked, songs to take out, bringing back a deleted mix, picking up where you left off after losing a phone.'), h('li', {}, 'Changed: you start with one playlist to send a friend. Group chat messages no longer let people in.'), h('li', {}, 'Fixed: grabbing songs said one tap. It takes a few.'))),
+    h('section', {}, h('h2', {}, `Version ${VERSION}`), h('ul', { class: 'facts' }, h('li', {}, 'New: nothing.'), h('li', {}, 'Changed: the app is now called Aux Assemble.'), h('li', {}, 'Fixed: nothing.'))), h('section', {}, h('h2', {}, 'Version 0.2.0'), h('ul', { class: 'facts' }, h('li', {}, 'New: a reminder to keep your crews safe, home screen app, what\'s new since you last looked, songs to take out, bringing back a deleted mix, picking up where you left off after losing a phone.'), h('li', {}, 'Changed: you start with one playlist to send a friend. Group chat messages no longer let people in.'), h('li', {}, 'Fixed: grabbing songs said one tap. It takes a few.'))),
   ];
 }
 
@@ -620,7 +620,7 @@ async function start() {
   if (!DEMO) {
     store.connect(); navigator.storage?.persist?.();
     window.addEventListener('hashchange', () => { readHash(); draw(); });
-    window.addEventListener('storage', (e) => { if (e.key === 'auxcrew') { store.load(); store.opened.clear(); store.connect(); store.onChange(); } });
+    window.addEventListener('storage', (e) => { if (e.key === 'auxassemble') { store.load(); store.opened.clear(); store.connect(); store.onChange(); } });
     const wake = () => { if (!document.hidden) store.net.wake(); };
     document.addEventListener('visibilitychange', wake); window.addEventListener('online', wake);
   }

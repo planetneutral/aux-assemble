@@ -1,4 +1,4 @@
-# Aux Crew
+# Aux Assemble
 
 Make playlists with friends, whatever music app each of you uses. A single web page: no accounts, no ads, no tracking.
 
@@ -19,6 +19,11 @@ node test/phones.mjs   # three pretend phones (set CHROME to a Chromium path)
 The live page is served from `docs/`: after a build, copy `index.html`, the manifest and the icons there.
 
 ## Versions
+
+### 0.2.1
+- **New:** nothing.
+- **Changed:** the app is now called Aux Assemble.
+- **Fixed:** nothing.
 
 ### 0.2.0
 - **New:** reminder to keep crews safe, home screen app, what's new since you last looked, songs to take out, bringing back a deleted mix, picking up where you left off after losing a phone.
